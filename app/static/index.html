@@ -1,0 +1,233 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>HomeLab Dashboard</title>
+  <link rel="stylesheet" href="/static/styles.css" />
+</head>
+<body>
+  <!-- Lock Screen -->
+  <div id="lock-screen" class="lock-screen hidden">
+    <div class="lock-card">
+      <div class="brand-mono"><span class="js-brand-mono">&lt;HomeLab/&gt;</span> <span class="brand-sub js-brand-sub">Dashboard</span></div>
+      <p class="terminal-line js-lock-prompt">$ ssh admin@host --auth</p>
+      <form id="login-form">
+        <input type="password" id="login-password" placeholder="Enter dashboard password..." autocomplete="current-password" required />
+        <button type="submit" class="btn btn-primary">Unlock</button>
+      </form>
+      <div id="login-error" class="error-text hidden"></div>
+    </div>
+  </div>
+
+  <!-- Main App -->
+  <div id="app-shell" class="app-shell hidden">
+    <header class="topbar">
+      <div class="topbar-left">
+        <span class="brand-mono js-brand-mono">&lt;HomeLab/&gt;</span>
+        <span class="brand-sub js-brand-sub">Dashboard</span>
+      </div>
+
+      <div class="search-wrap">
+        <svg class="search-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <circle cx="11" cy="11" r="8"></circle><path d="m21 21-4.3-4.3"></path>
+        </svg>
+        <input type="text" id="search-input" placeholder="Search services..." />
+        <kbd>Ctrl+K</kbd>
+      </div>
+
+      <div class="topbar-actions">
+        <button id="btn-edit-mode" class="btn btn-ghost">Edit Mode</button>
+        <button id="btn-add-service" class="btn btn-primary">+ Add Service</button>
+        <button id="btn-settings" class="btn btn-ghost" title="Settings">Settings</button>
+        <button id="btn-logout" class="btn btn-ghost hidden" title="Lock Dashboard">Lock</button>
+      </div>
+    </header>
+
+    <main class="container">
+      <section id="hosts-strip" class="hosts-strip"></section>
+
+      <div id="edit-banner" class="edit-banner hidden">
+        <span>Edit Mode active — drag cards to reorder or move between categories.</span>
+        <button id="btn-add-category" class="btn btn-sm btn-ghost">+ New Category</button>
+      </div>
+
+      <section id="categories-container" class="categories-container"></section>
+    </main>
+  </div>
+
+  <!-- Add / Edit Service Modal -->
+  <div id="service-modal" class="modal-backdrop hidden">
+    <div class="modal">
+      <div class="modal-header">
+        <h2 id="service-modal-title">Add Service</h2>
+        <button class="modal-close" data-close="service-modal">&times;</button>
+      </div>
+      <form id="service-form" class="modal-body">
+        <input type="hidden" id="svc-id" />
+        <div class="form-grid">
+          <label>
+            Service Name *
+            <input type="text" id="svc-name" required placeholder="e.g. Forgejo" />
+          </label>
+          <label>
+            Role / Subtitle
+            <input type="text" id="svc-role" placeholder="e.g. Self-hosted Git" />
+          </label>
+          <label>
+            Category
+            <select id="svc-category"></select>
+          </label>
+          <label>
+            Type
+            <select id="svc-type">
+              <option value="container">Container</option>
+              <option value="host">Host service</option>
+            </select>
+          </label>
+          <label>
+            Server / Host
+            <select id="svc-host"></select>
+          </label>
+          <label id="svc-container-wrap">
+            Docker Container Name
+            <input type="text" id="svc-container" placeholder="e.g. forgejo" />
+          </label>
+          <label class="full-width">
+            Public URL (Tunnel / External)
+            <input type="url" id="svc-public-url" placeholder="https://git.example.com" />
+          </label>
+          <label class="full-width">
+            Local LAN URL
+            <input type="url" id="svc-local-url" placeholder="http://192.168.1.10:3030" />
+          </label>
+          <label class="full-width">
+            Project GitHub / Homepage URL (for official icon lookup)
+            <div class="input-row">
+              <input type="url" id="svc-homepage-url" placeholder="https://github.com/owner/repo or https://example.com" />
+              <button type="button" id="btn-pull-icon" class="btn btn-ghost">Pull Icon</button>
+            </div>
+          </label>
+          <label class="full-width">
+            Icon URL (auto-populated or custom)
+            <div class="input-row">
+              <img id="svc-icon-preview" class="icon-preview" alt="Icon preview" />
+              <input type="text" id="svc-icon-url" placeholder="Leave blank for default icon" />
+            </div>
+          </label>
+        </div>
+        <div class="modal-footer">
+          <button type="button" id="btn-delete-service" class="btn btn-danger hidden">Delete</button>
+          <div class="spacer"></div>
+          <button type="button" class="btn btn-ghost" data-close="service-modal">Cancel</button>
+          <button type="submit" class="btn btn-primary">Save Service</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Container Telemetry Modal -->
+  <div id="telemetry-modal" class="modal-backdrop hidden">
+    <div class="modal modal-sm">
+      <div class="modal-header">
+        <h2 id="telemetry-title">Container Telemetry</h2>
+        <button class="modal-close" data-close="telemetry-modal">&times;</button>
+      </div>
+      <div id="telemetry-body" class="modal-body telemetry-body">
+        <p class="muted">Querying Docker Engine...</p>
+      </div>
+    </div>
+  </div>
+
+  <!-- Settings Modal -->
+  <div id="settings-modal" class="modal-backdrop hidden">
+    <div class="modal">
+      <div class="modal-header">
+        <h2>Dashboard Settings</h2>
+        <button class="modal-close" data-close="settings-modal">&times;</button>
+      </div>
+      <div class="tabs">
+        <button class="tab active" data-tab="tab-security">Security</button>
+        <button class="tab" data-tab="tab-servers">Servers &amp; Docker</button>
+        <button class="tab" data-tab="tab-kuma">Uptime Kuma</button>
+      </div>
+      <div class="modal-body">
+        <div id="tab-security" class="tab-panel active">
+          <p class="muted">Add an application-level login password as a second layer behind Cloudflare Access.</p>
+          <form id="security-form" class="stack">
+            <label class="checkbox-row">
+              <input type="checkbox" id="auth-enabled" />
+              <span>Require login password to view dashboard</span>
+            </label>
+            <label>
+              New Password (leave blank to keep existing)
+              <input type="password" id="auth-password" placeholder="Enter new password..." />
+            </label>
+            <div class="modal-footer">
+              <button type="submit" class="btn btn-primary">Save Security Settings</button>
+            </div>
+          </form>
+        </div>
+
+        <div id="tab-servers" class="tab-panel">
+          <div id="servers-list" class="servers-list"></div>
+          <hr class="divider" />
+          <h3>Add Server / Docker Host</h3>
+          <form id="server-form" class="form-grid">
+            <label>
+              Server Name *
+              <input type="text" id="srv-name" required placeholder="e.g. Server2" />
+            </label>
+            <label>
+              IP / Hostname *
+              <input type="text" id="srv-ip" required placeholder="192.168.1.20" />
+            </label>
+            <label>
+              OS Label
+              <input type="text" id="srv-os" placeholder="Linux / Docker Host" />
+            </label>
+            <label>
+              Telemetry Mode
+              <select id="srv-mode">
+                <option value="remote_docker">Remote Docker Socket Proxy</option>
+                <option value="glances">Glances API</option>
+                <option value="ping_only">Ping / Host Only</option>
+              </select>
+            </label>
+            <label class="full-width">
+              Docker Socket Proxy / Glances URL
+              <input type="text" id="srv-url" placeholder="http://192.168.1.20:2375" />
+            </label>
+            <div class="modal-footer full-width">
+              <button type="submit" class="btn btn-primary">Add Server</button>
+            </div>
+          </form>
+        </div>
+
+        <div id="tab-kuma" class="tab-panel">
+          <p class="muted">Reads one lightweight status-page endpoint every 45s instead of duplicating health checks.</p>
+          <form id="kuma-form" class="stack">
+            <label class="checkbox-row">
+              <input type="checkbox" id="kuma-enabled" />
+              <span>Enable Uptime Kuma status integration</span>
+            </label>
+            <label>
+              Uptime Kuma Base URL
+              <input type="url" id="kuma-url" placeholder="http://192.168.1.10:3001" />
+            </label>
+            <label>
+              Status Page Slug
+              <input type="text" id="kuma-slug" placeholder="homelab" />
+            </label>
+            <div class="modal-footer">
+              <button type="submit" class="btn btn-primary">Save Uptime Kuma</button>
+            </div>
+          </form>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script src="/static/app.js"></script>
+</body>
+</html>
