@@ -1,7 +1,7 @@
 services:
   homelab-dash:
     # Option B: Pull directly from GitHub Container Registry (replace YOUR_GITHUB_USERNAME)
-    image: ghcr.io/YOUR_GITHUB_USERNAME/homelab-dash:latest
+    image: ghcr.io/bjbeier/homelab-dash:latest
     # Option A fallback: Uncomment 'build: .' to build locally on MiniServ1
     # build: .
     container_name: homelab-dash
