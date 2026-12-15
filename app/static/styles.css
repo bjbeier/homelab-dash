@@ -372,8 +372,31 @@ body {
 .card-indicators {
   display: flex;
   align-items: center;
-  gap: 0.4rem;
+  gap: 0.35rem;
   flex-shrink: 0;
+}
+
+.card-actions {
+  display: flex;
+  align-items: center;
+  gap: 0.3rem;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.15s ease;
+}
+
+.service-card:hover .card-actions,
+.service-card:focus-within .card-actions,
+.edit-mode .card-actions {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+@media (hover: none) {
+  .card-actions {
+    opacity: 1;
+    pointer-events: auto;
+  }
 }
 
 .status-dot {
@@ -400,6 +423,7 @@ body {
 }
 
 .icon-btn:hover { color: var(--cyan); border-color: var(--cyan); }
+.icon-btn.danger:hover { color: var(--danger); border-color: var(--danger); }
 
 .card-links {
   display: flex;
@@ -445,6 +469,10 @@ body {
   justify-content: center;
   padding: 1rem;
   z-index: 50;
+}
+
+#service-modal {
+  z-index: 60;
 }
 
 .modal {
@@ -579,6 +607,38 @@ input[type="text"], input[type="url"], input[type="password"], select {
 }
 
 .servers-list { display: flex; flex-direction: column; gap: 0.5rem; }
+
+.services-tab-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  margin-bottom: 0.75rem;
+}
+
+.services-tab-header p { margin: 0; }
+
+.service-manage-actions {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  flex-shrink: 0;
+}
+
+.service-manage-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 0.15rem;
+  min-width: 0;
+}
+
+.service-manage-sub {
+  font-size: 0.76rem;
+  color: var(--muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
 
 .server-row {
   display: flex;

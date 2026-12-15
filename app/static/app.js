@@ -79,6 +79,7 @@ async function refreshAll() {
   state.authEnabled = dash.auth_enabled;
   document.getElementById("btn-logout").classList.toggle("hidden", !dash.auth_enabled);
   renderCategories();
+  renderServicesManager();
   loadHostsTelemetry();
   loadStatuses();
 }
@@ -142,29 +143,33 @@ function metricBar(label, valueText, pct) {
     </div>`;
 }
 
+function matchesServiceSearch(s, q) {
+  if (!q) return true;
+  return (
+    (s.name || "").toLowerCase().includes(q) ||
+    (s.role || "").toLowerCase().includes(q) ||
+    (s.public_url || "").toLowerCase().includes(q) ||
+    (s.local_url || "").toLowerCase().includes(q)
+  );
+}
+
 function renderCategories() {
   const container = document.getElementById("categories-container");
+  container.classList.toggle("edit-mode", state.editMode);
   const q = state.search.trim().toLowerCase();
+  const knownCatIds = new Set(state.categories.map((c) => c.id));
 
-  container.innerHTML = state.categories
-    .map((cat) => {
-      const catServices = state.services.filter((s) => {
-        if (s.category_id !== cat.id) return false;
-        if (!q) return true;
-        return (
-          s.name.toLowerCase().includes(q) ||
-          (s.role || "").toLowerCase().includes(q) ||
-          (s.public_url || "").toLowerCase().includes(q) ||
-          (s.local_url || "").toLowerCase().includes(q)
-        );
-      });
+  const blocks = state.categories.map((cat) => {
+    const catServices = state.services.filter(
+      (s) => s.category_id === cat.id && matchesServiceSearch(s, q)
+    );
 
-      const isCollapsed = cat.collapsed && !q;
-      const cardsHtml = catServices.map((s) => renderServiceCard(s)).join("");
+    const isCollapsed = cat.collapsed && !q;
+    const cardsHtml = catServices.map((s) => renderServiceCard(s)).join("");
 
-      return `
-      <div class="category-block" data-cat-id="${cat.id}">
-        <div class="category-header" onclick="toggleCategory('${cat.id}')">
+    return `
+      <div class="category-block" data-cat-id="${escapeHtml(cat.id)}">
+        <div class="category-header" onclick="toggleCategory('${escapeHtml(cat.id)}')">
           <div class="category-title-wrap">
             <span>${isCollapsed ? "▸" : "▾"}</span>
             <span>${escapeHtml(cat.name)}</span>
@@ -172,16 +177,36 @@ function renderCategories() {
           </div>
           ${
             state.editMode && catServices.length === 0
-              ? `<button class="btn btn-sm btn-danger" onclick="event.stopPropagation(); deleteCategory('${cat.id}')">Remove Empty</button>`
+              ? `<button class="btn btn-sm btn-danger" onclick="event.stopPropagation(); deleteCategory('${escapeHtml(cat.id)}')">Remove Empty</button>`
               : ""
           }
         </div>
-        <div class="services-grid ${isCollapsed ? "collapsed" : ""}" data-drop-cat="${cat.id}">
+        <div class="services-grid ${isCollapsed ? "collapsed" : ""}" data-drop-cat="${escapeHtml(cat.id)}">
           ${cardsHtml || (state.editMode ? `<div class="muted" style="padding:0.5rem">Drop services here or click + Add Service</div>` : "")}
         </div>
       </div>`;
-    })
-    .join("");
+  });
+
+  const orphanServices = state.services.filter(
+    (s) => !knownCatIds.has(s.category_id) && matchesServiceSearch(s, q)
+  );
+  if (orphanServices.length > 0) {
+    blocks.push(`
+      <div class="category-block" data-cat-id="__uncategorized__">
+        <div class="category-header">
+          <div class="category-title-wrap">
+            <span>▾</span>
+            <span>Uncategorized</span>
+            <span class="cat-count">${orphanServices.length}</span>
+          </div>
+        </div>
+        <div class="services-grid">
+          ${orphanServices.map((s) => renderServiceCard(s)).join("")}
+        </div>
+      </div>`);
+  }
+
+  container.innerHTML = blocks.join("");
 
   attachDragHandlers();
 }
@@ -194,7 +219,7 @@ function renderServiceCard(s) {
   const iconSrc = s.icon_url || DEFAULT_ICON_SVG;
 
   return `
-  <div class="service-card" draggable="true" data-svc-id="${s.id}" data-cat-id="${s.category_id}">
+  <div class="service-card" draggable="true" data-svc-id="${escapeHtml(s.id)}" data-cat-id="${escapeHtml(s.category_id)}">
     <div class="card-top">
       <div class="card-identity">
         ${state.editMode ? `<span class="drag-handle" title="Drag to reorder">⋮⋮</span>` : ""}
@@ -207,16 +232,18 @@ function renderServiceCard(s) {
       <div class="card-indicators">
         ${
           s.type === "container" && s.container_name
-            ? `<button class="icon-btn" title="Docker Container Telemetry" onclick="openTelemetry('${s.host_id}', '${escapeHtml(s.container_name)}', '${escapeHtml(s.name)}')">
+            ? `<button type="button" class="icon-btn" title="Docker Container Telemetry" data-action="telemetry" data-host-id="${escapeHtml(s.host_id)}" data-container-name="${escapeHtml(s.container_name)}" data-svc-name="${escapeHtml(s.name)}">
                 <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 3v18h18"/><path d="m19 9-5 5-4-4-3 3"/></svg>
                </button>`
             : ""
         }
-        ${
-          state.editMode
-            ? `<button class="icon-btn" title="Edit Service" onclick="openEditService('${s.id}')">✎</button>`
-            : `<span class="status-dot ${st}" data-status-id="${s.id}" title="Status: ${st}"></span>`
-        }
+        <div class="card-actions">
+          <button type="button" class="icon-btn" title="Edit Service" data-action="edit" data-svc-id="${escapeHtml(s.id)}">✎</button>
+          <button type="button" class="icon-btn danger" title="Remove Service" data-action="delete" data-svc-id="${escapeHtml(s.id)}">
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6"/><path d="M14 11v6"/><path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"/></svg>
+          </button>
+        </div>
+        <span class="status-dot ${st}" data-status-id="${escapeHtml(s.id)}" title="Status: ${st}"></span>
       </div>
     </div>
     <div class="card-links">
@@ -306,6 +333,15 @@ function populateServiceSelects() {
     .join("");
 }
 
+function setSelectValueOrDefault(selectEl, value) {
+  const hasOption = Array.from(selectEl.options).some((opt) => opt.value === value);
+  if (hasOption) {
+    selectEl.value = value;
+  } else if (selectEl.options.length > 0) {
+    selectEl.selectedIndex = 0;
+  }
+}
+
 function openAddService() {
   populateServiceSelects();
   document.getElementById("service-modal-title").textContent = "Add Service";
@@ -329,11 +365,11 @@ function openEditService(id) {
   populateServiceSelects();
   document.getElementById("service-modal-title").textContent = `Edit ${s.name}`;
   document.getElementById("svc-id").value = s.id;
-  document.getElementById("svc-name").value = s.name;
+  document.getElementById("svc-name").value = s.name || "";
   document.getElementById("svc-role").value = s.role || "";
-  document.getElementById("svc-category").value = s.category_id;
-  document.getElementById("svc-type").value = s.type || "container";
-  document.getElementById("svc-host").value = s.host_id || state.servers[0]?.id || "";
+  setSelectValueOrDefault(document.getElementById("svc-category"), s.category_id || "");
+  setSelectValueOrDefault(document.getElementById("svc-type"), s.type || "container");
+  setSelectValueOrDefault(document.getElementById("svc-host"), s.host_id || state.servers[0]?.id || "");
   document.getElementById("svc-container").value = s.container_name || "";
   document.getElementById("svc-public-url").value = s.public_url || "";
   document.getElementById("svc-local-url").value = s.local_url || "";
@@ -342,6 +378,22 @@ function openEditService(id) {
   document.getElementById("svc-icon-preview").src = s.icon_url || DEFAULT_ICON_SVG;
   document.getElementById("btn-delete-service").classList.remove("hidden");
   document.getElementById("service-modal").classList.remove("hidden");
+}
+
+async function deleteServiceById(id) {
+  if (!id) return;
+  const s = state.services.find((x) => x.id === id);
+  const label = s ? `"${s.name}"` : "this service";
+  if (!confirm(`Remove ${label}?`)) return;
+  try {
+    await api(`/api/services/${encodeURIComponent(id)}`, { method: "DELETE" });
+    if (document.getElementById("svc-id").value === id) {
+      document.getElementById("service-modal").classList.add("hidden");
+    }
+    await refreshAll();
+  } catch (err) {
+    alert(err.message);
+  }
 }
 
 async function openTelemetry(hostId, containerName, displayName) {
@@ -376,8 +428,36 @@ function openSettings() {
   document.getElementById("kuma-enabled").checked = Boolean(state.uptimeKuma.enabled);
   document.getElementById("kuma-url").value = state.uptimeKuma.url || "";
   document.getElementById("kuma-slug").value = state.uptimeKuma.status_slug || "";
+  renderServicesManager();
   renderServersList();
   document.getElementById("settings-modal").classList.remove("hidden");
+}
+
+function renderServicesManager() {
+  const listEl = document.getElementById("services-manage-list");
+  if (!listEl) return;
+  if (state.services.length === 0) {
+    listEl.innerHTML = `<div class="muted">No services added yet.</div>`;
+    return;
+  }
+  const catNames = new Map(state.categories.map((c) => [c.id, c.name]));
+  listEl.innerHTML = state.services
+    .map((s) => {
+      const catLabel = catNames.get(s.category_id) || "Uncategorized";
+      const urlSummary = s.public_url || s.local_url || "No URL";
+      return `
+      <div class="server-row">
+        <div class="service-manage-meta">
+          <div><strong>${escapeHtml(s.name)}</strong> <span class="host-badge">${escapeHtml(catLabel)}</span></div>
+          <div class="service-manage-sub">${escapeHtml(urlSummary)}</div>
+        </div>
+        <div class="service-manage-actions">
+          <button type="button" class="btn btn-sm btn-ghost" data-action="edit" data-svc-id="${escapeHtml(s.id)}">Edit</button>
+          <button type="button" class="btn btn-sm btn-danger" data-action="delete" data-svc-id="${escapeHtml(s.id)}">Remove</button>
+        </div>
+      </div>`;
+    })
+    .join("");
 }
 
 function renderServersList() {
@@ -492,22 +572,41 @@ document.getElementById("service-form").addEventListener("submit", async (e) => 
     homepage_url: document.getElementById("svc-homepage-url").value.trim(),
     icon_url: document.getElementById("svc-icon-url").value.trim(),
   };
-  if (id) {
-    await api(`/api/services/${id}`, { method: "PUT", body: JSON.stringify(payload) });
-  } else {
-    await api("/api/services", { method: "POST", body: JSON.stringify(payload) });
+  try {
+    if (id) {
+      await api(`/api/services/${encodeURIComponent(id)}`, { method: "PUT", body: JSON.stringify(payload) });
+    } else {
+      await api("/api/services", { method: "POST", body: JSON.stringify(payload) });
+    }
+    document.getElementById("service-modal").classList.add("hidden");
+    await refreshAll();
+  } catch (err) {
+    alert(err.message);
   }
-  document.getElementById("service-modal").classList.add("hidden");
-  await refreshAll();
 });
 
 document.getElementById("btn-delete-service").addEventListener("click", async () => {
   const id = document.getElementById("svc-id").value;
-  if (!id || !confirm("Delete this service?")) return;
-  await api(`/api/services/${id}`, { method: "DELETE" });
-  document.getElementById("service-modal").classList.add("hidden");
-  await refreshAll();
+  await deleteServiceById(id);
 });
+
+function handleServiceActionClick(e) {
+  const btn = e.target.closest("[data-action]");
+  if (!btn) return;
+  e.stopPropagation();
+  const action = btn.dataset.action;
+  if (action === "edit") {
+    openEditService(btn.dataset.svcId);
+  } else if (action === "delete") {
+    deleteServiceById(btn.dataset.svcId);
+  } else if (action === "telemetry") {
+    openTelemetry(btn.dataset.hostId, btn.dataset.containerName, btn.dataset.svcName);
+  }
+}
+
+document.getElementById("categories-container").addEventListener("click", handleServiceActionClick);
+document.getElementById("services-manage-list").addEventListener("click", handleServiceActionClick);
+document.getElementById("btn-settings-add-service").addEventListener("click", openAddService);
 
 document.getElementById("security-form").addEventListener("submit", async (e) => {
   e.preventDefault();

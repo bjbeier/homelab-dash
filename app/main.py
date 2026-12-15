@@ -99,6 +99,88 @@ def save_json(path: Path, data: Dict[str, Any]) -> None:
     tmp.replace(path)
 
 
+def load_services_data() -> Dict[str, Any]:
+    """Load services.json and ensure categories/services have valid string IDs and required keys."""
+    data = load_json(SERVICES_FILE, default_services_seed)
+    changed = False
+
+    if not isinstance(data, dict):
+        data = default_services_seed()
+        save_json(SERVICES_FILE, data)
+        return data
+
+    categories = data.get("categories")
+    if not isinstance(categories, list):
+        categories = default_services_seed()["categories"]
+        data["categories"] = categories
+        changed = True
+
+    seen_cat_ids = set()
+    normalized_cats = []
+    for cat in categories:
+        if not isinstance(cat, dict):
+            changed = True
+            continue
+        cid = str(cat.get("id") or "").strip()
+        if not cid or cid in seen_cat_ids:
+            cid = f"cat-{uuid.uuid4().hex[:6]}"
+            cat["id"] = cid
+            changed = True
+        elif cat.get("id") != cid:
+            cat["id"] = cid
+            changed = True
+        seen_cat_ids.add(cid)
+        if not cat.get("name"):
+            cat["name"] = cid
+            changed = True
+        if "collapsed" not in cat:
+            cat["collapsed"] = False
+            changed = True
+        normalized_cats.append(cat)
+    if len(normalized_cats) != len(categories):
+        data["categories"] = normalized_cats
+
+    services = data.get("services")
+    if not isinstance(services, list):
+        services = []
+        data["services"] = services
+        changed = True
+
+    default_cat_id = data["categories"][0]["id"] if data["categories"] else "apps"
+    seen_svc_ids = set()
+    normalized_svcs = []
+    for svc in services:
+        if not isinstance(svc, dict):
+            changed = True
+            continue
+        sid = str(svc.get("id") or "").strip()
+        if not sid or sid in seen_svc_ids:
+            sid = f"svc-{uuid.uuid4().hex[:8]}"
+            svc["id"] = sid
+            changed = True
+        elif svc.get("id") != sid:
+            svc["id"] = sid
+            changed = True
+        seen_svc_ids.add(sid)
+
+        if not svc.get("name"):
+            svc["name"] = "Unnamed Service"
+            changed = True
+        if not svc.get("category_id"):
+            svc["category_id"] = default_cat_id
+            changed = True
+        if not svc.get("type"):
+            svc["type"] = "container"
+            changed = True
+        normalized_svcs.append(svc)
+    if len(normalized_svcs) != len(services):
+        data["services"] = normalized_svcs
+
+    if changed:
+        save_json(SERVICES_FILE, data)
+    return data
+
+
 def hash_password(password: str, salt: Optional[str] = None) -> tuple[str, str]:
     if salt is None:
         salt = secrets.token_hex(16)
@@ -271,7 +353,7 @@ def update_password(payload: PasswordSettingsRequest, response: Response):
 # --- Dashboard & CRUD Endpoints ---
 @app.get("/api/dashboard", dependencies=[Depends(require_auth)])
 def get_dashboard():
-    data = load_json(SERVICES_FILE, default_services_seed)
+    data = load_services_data()
     config = load_json(CONFIG_FILE, default_config_seed)
     return {
         "branding": config.get("branding", default_config_seed()["branding"]),
@@ -285,42 +367,44 @@ def get_dashboard():
 
 @app.post("/api/services", dependencies=[Depends(require_auth)])
 def create_service(service: ServiceModel):
-    data = load_json(SERVICES_FILE, default_services_seed)
+    data = load_services_data()
     item = service.model_dump()
     item["id"] = item["id"] or f"svc-{uuid.uuid4().hex[:8]}"
     data["services"].append(item)
     save_json(SERVICES_FILE, data)
+    _status_cache["ts"] = 0.0
     return item
 
 
 @app.put("/api/services/{service_id}", dependencies=[Depends(require_auth)])
 def update_service(service_id: str, service: ServiceModel):
-    data = load_json(SERVICES_FILE, default_services_seed)
+    data = load_services_data()
     for idx, existing in enumerate(data["services"]):
-        if existing["id"] == service_id:
-            updated = service.model_dump()
-            updated["id"] = service_id
+        if str(existing.get("id")) == service_id:
+            updated = {**existing, **service.model_dump(), "id": service_id}
             data["services"][idx] = updated
             save_json(SERVICES_FILE, data)
+            _status_cache["ts"] = 0.0
             return updated
     raise HTTPException(status_code=404, detail="Service not found")
 
 
 @app.delete("/api/services/{service_id}", dependencies=[Depends(require_auth)])
 def delete_service(service_id: str):
-    data = load_json(SERVICES_FILE, default_services_seed)
+    data = load_services_data()
     before = len(data["services"])
-    data["services"] = [s for s in data["services"] if s["id"] != service_id]
+    data["services"] = [s for s in data["services"] if str(s.get("id")) != service_id]
     if len(data["services"]) == before:
         raise HTTPException(status_code=404, detail="Service not found")
     save_json(SERVICES_FILE, data)
+    _status_cache["ts"] = 0.0
     return {"ok": True}
 
 
 @app.post("/api/services/reorder", dependencies=[Depends(require_auth)])
 def reorder_services(payload: ReorderRequest):
-    data = load_json(SERVICES_FILE, default_services_seed)
-    by_id = {s["id"]: s for s in data["services"]}
+    data = load_services_data()
+    by_id = {str(s.get("id")): s for s in data["services"]}
     new_list = []
     seen = set()
     for entry in payload.services:
@@ -332,7 +416,7 @@ def reorder_services(payload: ReorderRequest):
             new_list.append(svc)
             seen.add(sid)
     for s in data["services"]:
-        if s["id"] not in seen:
+        if str(s.get("id")) not in seen:
             new_list.append(s)
     data["services"] = new_list
     save_json(SERVICES_FILE, data)
@@ -341,7 +425,7 @@ def reorder_services(payload: ReorderRequest):
 
 @app.post("/api/categories", dependencies=[Depends(require_auth)])
 def create_category(payload: CategoryRequest):
-    data = load_json(SERVICES_FILE, default_services_seed)
+    data = load_services_data()
     cat = {"id": f"cat-{uuid.uuid4().hex[:6]}", "name": payload.name.strip(), "collapsed": False}
     data["categories"].append(cat)
     save_json(SERVICES_FILE, data)
@@ -350,7 +434,7 @@ def create_category(payload: CategoryRequest):
 
 @app.post("/api/categories/{cat_id}/toggle", dependencies=[Depends(require_auth)])
 def toggle_category(cat_id: str):
-    data = load_json(SERVICES_FILE, default_services_seed)
+    data = load_services_data()
     for cat in data["categories"]:
         if cat["id"] == cat_id:
             cat["collapsed"] = not bool(cat.get("collapsed", False))
@@ -361,8 +445,8 @@ def toggle_category(cat_id: str):
 
 @app.delete("/api/categories/{cat_id}", dependencies=[Depends(require_auth)])
 def delete_category(cat_id: str):
-    data = load_json(SERVICES_FILE, default_services_seed)
-    if any(s["category_id"] == cat_id for s in data["services"]):
+    data = load_services_data()
+    if any(s.get("category_id") == cat_id for s in data["services"]):
         raise HTTPException(status_code=400, detail="Move or delete services in this category first.")
     data["categories"] = [c for c in data["categories"] if c["id"] != cat_id]
     save_json(SERVICES_FILE, data)
@@ -671,7 +755,7 @@ async def get_services_status():
         return {"statuses": _status_cache["data"], "source": "cache"}
 
     config = load_json(CONFIG_FILE, default_config_seed)
-    data = load_json(SERVICES_FILE, default_services_seed)
+    data = load_services_data()
     uk = config.get("uptime_kuma", {})
     statuses: Dict[str, str] = {}
 
