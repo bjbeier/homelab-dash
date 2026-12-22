@@ -4,16 +4,16 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>HomeLab Dashboard</title>
-  <link rel="icon" type="image/jpeg" href="/static/logo-square.jpg?v=2" />
-  <link rel="apple-touch-icon" href="/static/logo-square.jpg?v=2" />
-  <link rel="stylesheet" href="/static/styles.css?v=2" />
+  <link rel="icon" type="image/jpeg" href="/static/logo-square.jpg?v=3" />
+  <link rel="apple-touch-icon" href="/static/logo-square.jpg?v=3" />
+  <link rel="stylesheet" href="/static/styles.css?v=3" />
 </head>
 <body>
   <!-- Lock Screen -->
   <div id="lock-screen" class="lock-screen hidden">
     <div class="lock-card">
       <div class="lock-logo-wrap">
-        <img src="/static/logo-horizontal.jpg?v=2" alt="BJ Beier" width="97" height="44" class="brand-logo brand-logo-lock" />
+        <img src="/static/logo-horizontal.jpg?v=3" alt="BJ Beier" width="167" height="44" class="brand-logo brand-logo-lock" />
       </div>
       <p class="terminal-line js-lock-prompt">$ ssh admin@host --auth</p>
       <form id="login-form">
@@ -28,8 +28,8 @@
   <div id="app-shell" class="app-shell hidden">
     <header class="topbar">
       <a href="/" class="topbar-left brand-logo-link" aria-label="HomeLab Dashboard">
-        <img src="/static/logo-horizontal.jpg?v=2" alt="BJ Beier" width="79" height="36" class="brand-logo brand-logo-horizontal" />
-        <img src="/static/logo-square.jpg?v=2" alt="BJ Beier" width="36" height="36" class="brand-logo brand-logo-square" />
+        <img src="/static/logo-horizontal.jpg?v=3" alt="BJ Beier" width="136" height="36" class="brand-logo brand-logo-horizontal" />
+        <img src="/static/logo-square.jpg?v=3" alt="BJ Beier" width="36" height="36" class="brand-logo brand-logo-square" />
       </a>
 
       <div class="search-wrap">
@@ -37,25 +37,19 @@
           <circle cx="11" cy="11" r="8"></circle><path d="m21 21-4.3-4.3"></path>
         </svg>
         <input type="text" id="search-input" placeholder="Search services..." />
-        <kbd>Ctrl+K</kbd>
+        <button type="button" id="search-clear" class="search-clear hidden" aria-label="Clear search" title="Clear search">&times;</button>
+        <kbd id="search-kbd">Ctrl+K</kbd>
       </div>
 
       <div class="topbar-actions">
         <button id="btn-toggle-all" class="btn btn-ghost">Collapse All</button>
-        <button id="btn-edit-mode" class="btn btn-ghost">Edit Mode</button>
-        <button id="btn-add-service" class="btn btn-primary">+ Add Service</button>
         <button id="btn-settings" class="btn btn-ghost" title="Settings">Settings</button>
-        <button id="btn-logout" class="btn btn-ghost hidden" title="Lock Dashboard">Lock</button>
+        <button id="btn-add-service" class="btn btn-primary">+ Add Service</button>
       </div>
     </header>
 
     <main class="container">
       <section id="hosts-strip" class="hosts-strip"></section>
-
-      <div id="edit-banner" class="edit-banner hidden">
-        <span>Edit Mode active — drag cards to reorder or move between categories.</span>
-        <button id="btn-add-category" class="btn btn-sm btn-ghost">+ New Category</button>
-      </div>
 
       <section id="categories-container" class="categories-container"></section>
     </main>
@@ -182,17 +176,21 @@
 
         <div id="tab-services" class="tab-panel">
           <div class="services-tab-header">
-            <p class="muted">Edit or remove any service currently saved in <code>services.json</code>.</p>
-            <button type="button" id="btn-settings-add-service" class="btn btn-sm btn-primary">+ Add Service</button>
+            <p class="muted">Drag services (or use arrows) to reorder and move between categories.</p>
+            <div class="services-tab-actions">
+              <button type="button" id="btn-settings-add-category" class="btn btn-sm btn-ghost">+ New Category</button>
+              <button type="button" id="btn-settings-add-service" class="btn btn-sm btn-primary">+ Add Service</button>
+            </div>
           </div>
-          <div id="services-manage-list" class="servers-list"></div>
+          <div id="services-manage-list" class="manage-cats-container"></div>
         </div>
 
         <div id="tab-servers" class="tab-panel">
           <div id="servers-list" class="servers-list"></div>
           <hr class="divider" />
-          <h3>Add Server / Docker Host</h3>
+          <h3 id="server-form-title">Add Server / Docker Host</h3>
           <form id="server-form" class="form-grid">
+            <input type="hidden" id="srv-id" />
             <label>
               Server Name *
               <input type="text" id="srv-name" required placeholder="e.g. Server2" />
@@ -208,6 +206,7 @@
             <label>
               Telemetry Mode
               <select id="srv-mode">
+                <option value="local_docker">Local Docker Socket</option>
                 <option value="remote_docker">Remote Docker Socket Proxy</option>
                 <option value="glances">Glances API</option>
                 <option value="ping_only">Ping / Host Only</option>
@@ -218,7 +217,9 @@
               <input type="text" id="srv-url" placeholder="http://192.168.1.20:2375" />
             </label>
             <div class="modal-footer full-width">
-              <button type="submit" class="btn btn-primary">Add Server</button>
+              <button type="button" id="btn-cancel-server-edit" class="btn btn-ghost hidden">Cancel Edit</button>
+              <div class="spacer"></div>
+              <button type="submit" id="btn-save-server" class="btn btn-primary">Add Server</button>
             </div>
           </form>
         </div>
@@ -247,6 +248,6 @@
     </div>
   </div>
 
-  <script src="/static/app.js?v=2"></script>
+  <script src="/static/app.js?v=3"></script>
 </body>
 </html>

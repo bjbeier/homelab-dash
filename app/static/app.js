@@ -12,7 +12,6 @@ let state = {
   uptimeKuma: {},
   statuses: {},
   authEnabled: false,
-  editMode: false,
   search: "",
 };
 
@@ -63,7 +62,6 @@ async function init() {
     return;
   }
   showAppShell();
-  document.getElementById("btn-logout").classList.toggle("hidden", !auth.auth_enabled);
   await refreshAll();
   setInterval(loadHostsTelemetry, 20000);
   setInterval(loadStatuses, 45000);
@@ -77,7 +75,6 @@ async function refreshAll() {
   state.servers = dash.servers;
   state.uptimeKuma = dash.uptime_kuma;
   state.authEnabled = dash.auth_enabled;
-  document.getElementById("btn-logout").classList.toggle("hidden", !dash.auth_enabled);
   renderCategories();
   renderServicesManager();
   loadHostsTelemetry();
@@ -155,7 +152,6 @@ function matchesServiceSearch(s, q) {
 
 function renderCategories() {
   const container = document.getElementById("categories-container");
-  container.classList.toggle("edit-mode", state.editMode);
   const q = state.search.trim().toLowerCase();
   const knownCatIds = new Set(state.categories.map((c) => c.id));
 
@@ -175,14 +171,9 @@ function renderCategories() {
             <span>${escapeHtml(cat.name)}</span>
             <span class="cat-count">${catServices.length}</span>
           </div>
-          ${
-            state.editMode && catServices.length === 0
-              ? `<button class="btn btn-sm btn-danger" onclick="event.stopPropagation(); deleteCategory('${escapeHtml(cat.id)}')">Remove Empty</button>`
-              : ""
-          }
         </div>
-        <div class="services-grid ${isCollapsed ? "collapsed" : ""}" data-drop-cat="${escapeHtml(cat.id)}">
-          ${cardsHtml || (state.editMode ? `<div class="muted" style="padding:0.5rem">Drop services here or click + Add Service</div>` : "")}
+        <div class="services-grid ${isCollapsed ? "collapsed" : ""}">
+          ${cardsHtml}
         </div>
       </div>`;
   });
@@ -209,7 +200,6 @@ function renderCategories() {
   container.innerHTML = blocks.join("");
 
   updateToggleAllButton();
-  attachDragHandlers();
 }
 
 function updateToggleAllButton() {
@@ -251,10 +241,9 @@ function renderServiceCard(s) {
   const iconSrc = s.icon_url || DEFAULT_ICON_SVG;
 
   return `
-  <div class="service-card" draggable="true" data-svc-id="${escapeHtml(s.id)}" data-cat-id="${escapeHtml(s.category_id)}">
+  <div class="service-card" data-svc-id="${escapeHtml(s.id)}" data-cat-id="${escapeHtml(s.category_id)}">
     <div class="card-top">
       <div class="card-identity">
-        ${state.editMode ? `<span class="drag-handle" title="Drag to reorder">⋮⋮</span>` : ""}
         <img class="svc-icon" src="${escapeHtml(iconSrc)}" alt="" onerror="this.onerror=null;this.src='${DEFAULT_ICON_SVG}';" />
         <div style="min-width:0">
           <div class="svc-name">${escapeHtml(s.name)}</div>
@@ -289,37 +278,65 @@ function renderServiceCard(s) {
 }
 
 function attachDragHandlers() {
-  document.querySelectorAll(".service-card").forEach((card) => {
-    card.addEventListener("dragstart", (e) => {
-      draggedId = card.dataset.svcId;
-      card.classList.add("dragging");
+  document.querySelectorAll(".manage-svc-row").forEach((row) => {
+    row.addEventListener("dragstart", (e) => {
+      draggedId = row.dataset.svcId;
+      row.classList.add("dragging");
       e.dataTransfer.effectAllowed = "move";
     });
-    card.addEventListener("dragend", () => {
-      card.classList.remove("dragging");
-      document.querySelectorAll(".drag-over").forEach((el) => el.classList.remove("drag-over"));
+    row.addEventListener("dragend", () => {
+      row.classList.remove("dragging");
+      document.querySelectorAll(".drag-over, .drag-over-list").forEach((el) => el.classList.remove("drag-over", "drag-over-list"));
     });
-    card.addEventListener("dragover", (e) => {
+    row.addEventListener("dragover", (e) => {
       e.preventDefault();
-      if (card.dataset.svcId !== draggedId) card.classList.add("drag-over");
+      if (row.dataset.svcId !== draggedId) row.classList.add("drag-over");
     });
-    card.addEventListener("dragleave", () => card.classList.remove("drag-over"));
-    card.addEventListener("drop", async (e) => {
+    row.addEventListener("dragleave", () => row.classList.remove("drag-over"));
+    row.addEventListener("drop", async (e) => {
       e.preventDefault();
-      card.classList.remove("drag-over");
-      const targetId = card.dataset.svcId;
+      e.stopPropagation();
+      row.classList.remove("drag-over");
+      const targetId = row.dataset.svcId;
       if (!draggedId || draggedId === targetId) return;
-      await moveServiceOrder(draggedId, targetId, card.dataset.catId);
+      await moveServiceOrder(draggedId, targetId, row.dataset.catId);
     });
   });
 
-  document.querySelectorAll("[data-drop-cat]").forEach((grid) => {
-    grid.addEventListener("dragover", (e) => e.preventDefault());
-    grid.addEventListener("drop", async (e) => {
-      if (e.target !== grid || !draggedId) return;
+  document.querySelectorAll("[data-drop-cat]").forEach((list) => {
+    list.addEventListener("dragover", (e) => {
       e.preventDefault();
-      await moveServiceOrder(draggedId, null, grid.dataset.dropCat);
+      list.classList.add("drag-over-list");
     });
+    list.addEventListener("dragleave", (e) => {
+      if (e.target === list) list.classList.remove("drag-over-list");
+    });
+    list.addEventListener("drop", async (e) => {
+      if (!draggedId) return;
+      e.preventDefault();
+      list.classList.remove("drag-over-list");
+      await moveServiceOrder(draggedId, null, list.dataset.dropCat);
+    });
+  });
+}
+
+async function moveServiceStep(serviceId, direction) {
+  const idx = state.services.findIndex((s) => s.id === serviceId);
+  if (idx === -1) return;
+  const svc = state.services[idx];
+  const siblings = state.services.filter((s) => s.category_id === svc.category_id);
+  const pos = siblings.findIndex((s) => s.id === serviceId);
+  const swapWith = siblings[pos + direction];
+  if (!swapWith) return;
+  const targetIdx = state.services.findIndex((s) => s.id === swapWith.id);
+  [state.services[idx], state.services[targetIdx]] = [state.services[targetIdx], state.services[idx]];
+  renderCategories();
+  renderServicesManager();
+  await api("/api/services/reorder", {
+    method: "POST",
+    body: JSON.stringify({
+      services: state.services.map((s) => ({ id: s.id, category_id: s.category_id })),
+    }),
   });
 }
 
@@ -335,6 +352,7 @@ async function moveServiceOrder(sourceId, targetId, targetCatId) {
     state.services.push(moved);
   }
   renderCategories();
+  renderServicesManager();
   await api("/api/services/reorder", {
     method: "POST",
     body: JSON.stringify({
@@ -478,28 +496,68 @@ function openSettings() {
 function renderServicesManager() {
   const listEl = document.getElementById("services-manage-list");
   if (!listEl) return;
-  if (state.services.length === 0) {
-    listEl.innerHTML = `<div class="muted">No services added yet.</div>`;
-    return;
-  }
-  const catNames = new Map(state.categories.map((c) => [c.id, c.name]));
-  listEl.innerHTML = state.services
-    .map((s) => {
-      const catLabel = catNames.get(s.category_id) || "Uncategorized";
-      const urlSummary = s.public_url || s.local_url || "No URL";
-      return `
-      <div class="server-row">
-        <div class="service-manage-meta">
-          <div><strong>${escapeHtml(s.name)}</strong> <span class="host-badge">${escapeHtml(catLabel)}</span></div>
-          <div class="service-manage-sub">${escapeHtml(urlSummary)}</div>
+  const knownCatIds = new Set(state.categories.map((c) => c.id));
+
+  const renderRow = (s, idx, total) => {
+    const urlSummary = s.public_url || s.local_url || "No URL";
+    return `
+      <div class="manage-svc-row" draggable="true" data-svc-id="${escapeHtml(s.id)}" data-cat-id="${escapeHtml(s.category_id)}">
+        <div class="manage-svc-left">
+          <span class="drag-handle" title="Drag to reorder">⋮⋮</span>
+          <div class="service-manage-meta">
+            <div><strong>${escapeHtml(s.name)}</strong></div>
+            <div class="service-manage-sub">${escapeHtml(urlSummary)}</div>
+          </div>
         </div>
         <div class="service-manage-actions">
+          <button type="button" class="icon-btn" title="Move up" data-action="move-up" data-svc-id="${escapeHtml(s.id)}" ${idx === 0 ? "disabled" : ""}>↑</button>
+          <button type="button" class="icon-btn" title="Move down" data-action="move-down" data-svc-id="${escapeHtml(s.id)}" ${idx === total - 1 ? "disabled" : ""}>↓</button>
           <button type="button" class="btn btn-sm btn-ghost" data-action="edit" data-svc-id="${escapeHtml(s.id)}">Edit</button>
           <button type="button" class="btn btn-sm btn-danger" data-action="delete" data-svc-id="${escapeHtml(s.id)}">Remove</button>
         </div>
       </div>`;
-    })
-    .join("");
+  };
+
+  const groups = state.categories.map((cat) => {
+    const catServices = state.services.filter((s) => s.category_id === cat.id);
+    const rowsHtml = catServices.map((s, i) => renderRow(s, i, catServices.length)).join("");
+    return `
+      <div class="manage-cat-group">
+        <div class="manage-cat-header">
+          <div class="manage-cat-title">
+            <span>${escapeHtml(cat.name)}</span>
+            <span class="cat-count">${catServices.length}</span>
+          </div>
+          ${
+            catServices.length === 0
+              ? `<button type="button" class="btn btn-sm btn-danger" onclick="deleteCategory('${escapeHtml(cat.id)}')">Remove Empty</button>`
+              : ""
+          }
+        </div>
+        <div class="manage-cat-list" data-drop-cat="${escapeHtml(cat.id)}">
+          ${rowsHtml || `<div class="muted" style="padding:0.25rem 0.35rem">Drop services here</div>`}
+        </div>
+      </div>`;
+  });
+
+  const orphanServices = state.services.filter((s) => !knownCatIds.has(s.category_id));
+  if (orphanServices.length > 0) {
+    groups.push(`
+      <div class="manage-cat-group">
+        <div class="manage-cat-header">
+          <div class="manage-cat-title">
+            <span>Uncategorized</span>
+            <span class="cat-count">${orphanServices.length}</span>
+          </div>
+        </div>
+        <div class="manage-cat-list">
+          ${orphanServices.map((s, i) => renderRow(s, i, orphanServices.length)).join("")}
+        </div>
+      </div>`);
+  }
+
+  listEl.innerHTML = groups.join("") || `<div class="muted">No categories or services added yet.</div>`;
+  attachDragHandlers();
 }
 
 function renderServersList() {
@@ -507,15 +565,44 @@ function renderServersList() {
     .map(
       (s, idx) => `
     <div class="server-row">
-      <div><strong>${escapeHtml(s.name)}</strong> (${escapeHtml(s.ip)}) — <span class="muted">${escapeHtml(s.mode)}</span></div>
-      ${
-        idx > 0
-          ? `<button class="btn btn-sm btn-danger" onclick="removeServer('${s.id}')">Remove</button>`
-          : `<span class="host-badge">Primary</span>`
-      }
+      <div class="service-manage-meta">
+        <div><strong>${escapeHtml(s.name)}</strong> (${escapeHtml(s.ip)}) ${idx === 0 ? `<span class="host-badge">Primary</span>` : ""}</div>
+        <div class="service-manage-sub">${escapeHtml(s.os || "")}${s.os ? " • " : ""}${escapeHtml(s.mode)}${s.docker_url || s.glances_url ? ` • ${escapeHtml(s.docker_url || s.glances_url)}` : ""}</div>
+      </div>
+      <div class="service-manage-actions">
+        <button type="button" class="btn btn-sm btn-ghost" onclick="editServer('${escapeHtml(s.id)}')">Edit</button>
+        ${
+          idx > 0
+            ? `<button type="button" class="btn btn-sm btn-danger" onclick="removeServer('${escapeHtml(s.id)}')">Remove</button>`
+            : ""
+        }
+      </div>
     </div>`
     )
     .join("");
+}
+
+function editServer(id) {
+  const srv = state.servers.find((s) => s.id === id);
+  if (!srv) return;
+  document.getElementById("srv-id").value = srv.id;
+  document.getElementById("srv-name").value = srv.name || "";
+  document.getElementById("srv-ip").value = srv.ip || "";
+  document.getElementById("srv-os").value = srv.os || "";
+  setSelectValueOrDefault(document.getElementById("srv-mode"), srv.mode || "remote_docker");
+  document.getElementById("srv-url").value = srv.mode === "glances" ? srv.glances_url || "" : srv.docker_url || "";
+  document.getElementById("server-form-title").textContent = `Edit Server: ${srv.name}`;
+  document.getElementById("btn-save-server").textContent = "Save Server";
+  document.getElementById("btn-cancel-server-edit").classList.remove("hidden");
+  document.getElementById("server-form").scrollIntoView({ behavior: "smooth", block: "nearest" });
+}
+
+function resetServerForm() {
+  document.getElementById("server-form").reset();
+  document.getElementById("srv-id").value = "";
+  document.getElementById("server-form-title").textContent = "Add Server / Docker Host";
+  document.getElementById("btn-save-server").textContent = "Add Server";
+  document.getElementById("btn-cancel-server-edit").classList.add("hidden");
 }
 
 async function removeServer(id) {
@@ -539,14 +626,28 @@ document.getElementById("login-form").addEventListener("submit", async (e) => {
   }
 });
 
-document.getElementById("btn-logout").addEventListener("click", async () => {
-  await api("/api/auth/logout", { method: "POST" });
-  showLockScreen();
-});
+function updateSearchClearUI() {
+  const input = document.getElementById("search-input");
+  const clearBtn = document.getElementById("search-clear");
+  const kbd = document.getElementById("search-kbd");
+  const hasValue = Boolean(input && input.value.length > 0);
+  if (clearBtn) clearBtn.classList.toggle("hidden", !hasValue);
+  if (kbd) kbd.classList.toggle("hidden", hasValue);
+}
 
 document.getElementById("search-input").addEventListener("input", (e) => {
   state.search = e.target.value;
+  updateSearchClearUI();
   renderCategories();
+});
+
+document.getElementById("search-clear").addEventListener("click", () => {
+  const input = document.getElementById("search-input");
+  input.value = "";
+  state.search = "";
+  updateSearchClearUI();
+  renderCategories();
+  input.focus();
 });
 
 document.addEventListener("keydown", (e) => {
@@ -554,13 +655,6 @@ document.addEventListener("keydown", (e) => {
     e.preventDefault();
     document.getElementById("search-input").focus();
   }
-});
-
-document.getElementById("btn-edit-mode").addEventListener("click", (e) => {
-  state.editMode = !state.editMode;
-  e.target.classList.toggle("active", state.editMode);
-  document.getElementById("edit-banner").classList.toggle("hidden", !state.editMode);
-  renderCategories();
 });
 
 document.getElementById("btn-toggle-all").addEventListener("click", toggleAllCategories);
@@ -573,7 +667,7 @@ document.getElementById("auth-enabled").addEventListener("change", () => {
   errEl.textContent = "";
 });
 
-document.getElementById("btn-add-category").addEventListener("click", async () => {
+document.getElementById("btn-settings-add-category").addEventListener("click", async () => {
   const name = prompt("New category name:");
   if (!name || !name.trim()) return;
   await api("/api/categories", { method: "POST", body: JSON.stringify({ name }) });
@@ -648,6 +742,10 @@ function handleServiceActionClick(e) {
     openEditService(btn.dataset.svcId);
   } else if (action === "delete") {
     deleteServiceById(btn.dataset.svcId);
+  } else if (action === "move-up") {
+    moveServiceStep(btn.dataset.svcId, -1);
+  } else if (action === "move-down") {
+    moveServiceStep(btn.dataset.svcId, 1);
   } else if (action === "telemetry") {
     openTelemetry(btn.dataset.hostId, btn.dataset.containerName, btn.dataset.svcName);
   }
@@ -689,22 +787,28 @@ document.getElementById("security-form").addEventListener("submit", async (e) =>
   }
 });
 
+document.getElementById("btn-cancel-server-edit").addEventListener("click", resetServerForm);
+
 document.getElementById("server-form").addEventListener("submit", async (e) => {
   e.preventDefault();
+  const id = document.getElementById("srv-id").value || undefined;
+  const existing = id ? state.servers.find((s) => s.id === id) : null;
   const mode = document.getElementById("srv-mode").value;
   const url = document.getElementById("srv-url").value.trim();
   await api("/api/servers", {
     method: "POST",
     body: JSON.stringify({
+      id,
       name: document.getElementById("srv-name").value.trim(),
       ip: document.getElementById("srv-ip").value.trim(),
       os: document.getElementById("srv-os").value.trim() || "Linux / Docker",
       mode,
-      docker_url: mode === "remote_docker" ? url : "",
+      docker_url: mode === "remote_docker" || mode === "local_docker" ? url : "",
       glances_url: mode === "glances" ? url : "",
+      ping_port: existing?.ping_port || 80,
     }),
   });
-  document.getElementById("server-form").reset();
+  resetServerForm();
   await refreshAll();
   renderServersList();
 });
