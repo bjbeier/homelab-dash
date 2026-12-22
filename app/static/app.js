@@ -208,7 +208,39 @@ function renderCategories() {
 
   container.innerHTML = blocks.join("");
 
+  updateToggleAllButton();
   attachDragHandlers();
+}
+
+function updateToggleAllButton() {
+  const btn = document.getElementById("btn-toggle-all");
+  if (!btn) return;
+  if (state.categories.length === 0) {
+    btn.classList.add("hidden");
+    return;
+  }
+  btn.classList.remove("hidden");
+  const allCollapsed = state.categories.every((c) => Boolean(c.collapsed));
+  btn.textContent = allCollapsed ? "Expand All" : "Collapse All";
+}
+
+async function toggleAllCategories() {
+  if (state.categories.length === 0) return;
+  const allCollapsed = state.categories.every((c) => Boolean(c.collapsed));
+  const nextCollapsed = !allCollapsed;
+  state.categories.forEach((c) => {
+    c.collapsed = nextCollapsed;
+  });
+  renderCategories();
+  try {
+    await api("/api/categories/collapse-all", {
+      method: "POST",
+      body: JSON.stringify({ collapsed: nextCollapsed }),
+    });
+  } catch (err) {
+    alert(err.message);
+    await refreshAll();
+  }
 }
 
 function renderServiceCard(s) {
@@ -422,9 +454,19 @@ async function openTelemetry(hostId, containerName, displayName) {
   }
 }
 
+function updateConfirmPasswordVisibility() {
+  const enabled = document.getElementById("auth-enabled").checked;
+  const wrap = document.getElementById("auth-password-confirm-wrap");
+  if (wrap) wrap.classList.toggle("hidden", !enabled);
+}
+
 function openSettings() {
   document.getElementById("auth-enabled").checked = state.authEnabled;
   document.getElementById("auth-password").value = "";
+  document.getElementById("auth-password-confirm").value = "";
+  document.getElementById("security-error").classList.add("hidden");
+  document.getElementById("security-error").textContent = "";
+  updateConfirmPasswordVisibility();
   document.getElementById("kuma-enabled").checked = Boolean(state.uptimeKuma.enabled);
   document.getElementById("kuma-url").value = state.uptimeKuma.url || "";
   document.getElementById("kuma-slug").value = state.uptimeKuma.status_slug || "";
@@ -521,8 +563,15 @@ document.getElementById("btn-edit-mode").addEventListener("click", (e) => {
   renderCategories();
 });
 
+document.getElementById("btn-toggle-all").addEventListener("click", toggleAllCategories);
 document.getElementById("btn-add-service").addEventListener("click", openAddService);
 document.getElementById("btn-settings").addEventListener("click", openSettings);
+document.getElementById("auth-enabled").addEventListener("change", () => {
+  updateConfirmPasswordVisibility();
+  const errEl = document.getElementById("security-error");
+  errEl.classList.add("hidden");
+  errEl.textContent = "";
+});
 
 document.getElementById("btn-add-category").addEventListener("click", async () => {
   const name = prompt("New category name:");
@@ -610,18 +659,33 @@ document.getElementById("btn-settings-add-service").addEventListener("click", op
 
 document.getElementById("security-form").addEventListener("submit", async (e) => {
   e.preventDefault();
+  const enabled = document.getElementById("auth-enabled").checked;
+  const newPassword = document.getElementById("auth-password").value;
+  const confirmPassword = document.getElementById("auth-password-confirm").value;
+  const errEl = document.getElementById("security-error");
+  errEl.classList.add("hidden");
+  errEl.textContent = "";
+
+  if (enabled && (newPassword || confirmPassword) && newPassword !== confirmPassword) {
+    errEl.textContent = "Passwords do not match.";
+    errEl.classList.remove("hidden");
+    return;
+  }
+
   try {
     await api("/api/auth/password", {
       method: "POST",
       body: JSON.stringify({
-        enabled: document.getElementById("auth-enabled").checked,
-        new_password: document.getElementById("auth-password").value || null,
+        enabled,
+        new_password: newPassword || null,
+        confirm_password: enabled && (newPassword || confirmPassword) ? confirmPassword : null,
       }),
     });
     document.getElementById("settings-modal").classList.add("hidden");
     await refreshAll();
   } catch (err) {
-    alert(err.message);
+    errEl.textContent = err.message;
+    errEl.classList.remove("hidden");
   }
 });
 

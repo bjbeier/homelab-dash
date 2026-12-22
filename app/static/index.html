@@ -4,13 +4,17 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>HomeLab Dashboard</title>
+  <link rel="icon" type="image/jpeg" href="/static/logo-square.jpg" />
+  <link rel="apple-touch-icon" href="/static/logo-square.jpg" />
   <link rel="stylesheet" href="/static/styles.css" />
 </head>
 <body>
   <!-- Lock Screen -->
   <div id="lock-screen" class="lock-screen hidden">
     <div class="lock-card">
-      <div class="brand-mono"><span class="js-brand-mono">&lt;HomeLab/&gt;</span> <span class="brand-sub js-brand-sub">Dashboard</span></div>
+      <div class="lock-logo-wrap">
+        <img src="/static/logo-horizontal.jpg" alt="BJ Beier" class="brand-logo brand-logo-lock" />
+      </div>
       <p class="terminal-line js-lock-prompt">$ ssh admin@host --auth</p>
       <form id="login-form">
         <input type="password" id="login-password" placeholder="Enter dashboard password..." autocomplete="current-password" required />
@@ -23,10 +27,10 @@
   <!-- Main App -->
   <div id="app-shell" class="app-shell hidden">
     <header class="topbar">
-      <div class="topbar-left">
-        <span class="brand-mono js-brand-mono">&lt;HomeLab/&gt;</span>
-        <span class="brand-sub js-brand-sub">Dashboard</span>
-      </div>
+      <a href="/" class="topbar-left brand-logo-link" aria-label="HomeLab Dashboard">
+        <img src="/static/logo-horizontal.jpg" alt="BJ Beier" class="brand-logo brand-logo-horizontal" />
+        <img src="/static/logo-square.jpg" alt="BJ Beier" class="brand-logo brand-logo-square" />
+      </a>
 
       <div class="search-wrap">
         <svg class="search-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
@@ -37,6 +41,7 @@
       </div>
 
       <div class="topbar-actions">
+        <button id="btn-toggle-all" class="btn btn-ghost">Collapse All</button>
         <button id="btn-edit-mode" class="btn btn-ghost">Edit Mode</button>
         <button id="btn-add-service" class="btn btn-primary">+ Add Service</button>
         <button id="btn-settings" class="btn btn-ghost" title="Settings">Settings</button>
@@ -162,8 +167,13 @@
             </label>
             <label>
               New Password (leave blank to keep existing)
-              <input type="password" id="auth-password" placeholder="Enter new password..." />
+              <input type="password" id="auth-password" placeholder="Enter new password..." autocomplete="new-password" />
             </label>
+            <label id="auth-password-confirm-wrap" class="hidden">
+              Confirm Password
+              <input type="password" id="auth-password-confirm" placeholder="Re-enter new password..." autocomplete="new-password" />
+            </label>
+            <div id="security-error" class="error-text hidden"></div>
             <div class="modal-footer">
               <button type="submit" class="btn btn-primary">Save Security Settings</button>
             </div>

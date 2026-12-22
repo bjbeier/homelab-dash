@@ -225,6 +225,7 @@ class LoginRequest(BaseModel):
 class PasswordSettingsRequest(BaseModel):
     enabled: bool
     new_password: Optional[str] = None
+    confirm_password: Optional[str] = None
 
 
 class ServiceModel(BaseModel):
@@ -247,6 +248,10 @@ class ReorderRequest(BaseModel):
 
 class CategoryRequest(BaseModel):
     name: str
+
+
+class CollapseAllRequest(BaseModel):
+    collapsed: bool
 
 
 class ServerRequest(BaseModel):
@@ -328,6 +333,8 @@ def update_password(payload: PasswordSettingsRequest, response: Response):
     auth = config.setdefault("auth", {})
     if payload.enabled:
         if payload.new_password:
+            if payload.confirm_password is not None and payload.new_password != payload.confirm_password:
+                raise HTTPException(status_code=400, detail="Passwords do not match.")
             pw_hash, salt = hash_password(payload.new_password)
             auth["password_hash"] = pw_hash
             auth["salt"] = salt
@@ -430,6 +437,15 @@ def create_category(payload: CategoryRequest):
     data["categories"].append(cat)
     save_json(SERVICES_FILE, data)
     return cat
+
+
+@app.post("/api/categories/collapse-all", dependencies=[Depends(require_auth)])
+def collapse_all_categories(payload: CollapseAllRequest):
+    data = load_services_data()
+    for cat in data["categories"]:
+        cat["collapsed"] = bool(payload.collapsed)
+    save_json(SERVICES_FILE, data)
+    return {"ok": True, "collapsed": bool(payload.collapsed)}
 
 
 @app.post("/api/categories/{cat_id}/toggle", dependencies=[Depends(require_auth)])
